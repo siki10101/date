@@ -1,0 +1,119 @@
+"""一句话记待办 — 命令行入口（F2 固定格式录入 / F3 列表）。"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from datetime import date, timedelta
+
+try:
+    from src.storage import Task, add_task, load_tasks
+except ImportError:  # 直接运行 python src/cli.py 时
+    from storage import Task, add_task, load_tasks
+
+DEFAULT_DB = "tasks.json"
+
+
+def db_path(args) -> str:
+    return getattr(args, "db", None) or os.environ.get("TASKS_FILE") or DEFAULT_DB
+
+
+def classify(task: Task, today: date) -> str:
+    """返回任务的相对时间标签；纯本地计算，不依赖模型。"""
+    if task.due_date is None:
+        return "未设截止"
+    due = date.fromisoformat(task.due_date)
+    if due < today:
+        return "已逾期"
+    if due == today:
+        return "今天"
+    if due <= today + timedelta(days=7):
+        return "即将"
+    return ""
+
+
+def sort_key(task: Task):
+    """按 due_date, due_time 升序，null 排最后。"""
+    return (task.due_date is None, task.due_date or "", task.due_time is None, task.due_time or "")
+
+
+def filter_and_sort(tasks: list[Task], today: date, *, scope=None, tag=None, priority=None) -> list[Task]:
+    visible = [t for t in tasks if not t.done]
+    if scope == "today":
+        visible = [t for t in visible if t.due_date == today.isoformat()]
+    elif scope == "week":
+        end = (today + timedelta(days=7)).isoformat()
+        visible = [t for t in visible if t.due_date is not None and today.isoformat() <= t.due_date <= end]
+    if tag:
+        visible = [t for t in visible if tag in t.tags]
+    if priority:
+        visible = [t for t in visible if t.priority == priority]
+    return sorted(visible, key=sort_key)
+
+
+def cmd_add(args) -> int:
+    tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
+    try:
+        task = add_task(
+            db_path(args),
+            title=args.title,
+            due_date=args.due,
+            due_time=args.time,
+            priority=args.priority,
+            tags=tags,
+        )
+    except ValueError as exc:
+        print(f"录入失败：{exc}", file=sys.stderr)
+        return 1
+    print(f"已添加 #{task.id} {task.title}")
+    return 0
+
+
+def cmd_list(args) -> int:
+    today = date.fromisoformat(args.today) if args.today else date.today()
+    tasks = load_tasks(db_path(args))
+    rows = filter_and_sort(tasks, today, scope=args.scope, tag=args.tag, priority=args.priority)
+    if not rows:
+        print("暂无待办")
+        return 0
+    for t in rows:
+        label = classify(t, today)
+        due = t.due_date or "----------"
+        clock = t.due_time or "--:--"
+        tag_str = ",".join(t.tags) if t.tags else "-"
+        suffix = f" [{label}]" if label else ""
+        print(f"#{t.id:<3} {due} {clock}  [{t.priority:<6}]  {t.title}  (标签:{tag_str}){suffix}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="todo", description="一句话记待办")
+    parser.add_argument("--db", help="任务数据文件路径，默认 tasks.json")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_add = sub.add_parser("add", help="固定格式录入（无模型可用）")
+    p_add.add_argument("--title", required=True, help="待办标题，1~80 字")
+    p_add.add_argument("--due", help="截止日期 YYYY-MM-DD")
+    p_add.add_argument("--time", help="截止时间 HH:MM")
+    p_add.add_argument("--priority", default="medium", choices=("low", "medium", "high"))
+    p_add.add_argument("--tags", help="标签，逗号分隔，最多 5 个")
+    p_add.set_defaults(func=cmd_add)
+
+    p_list = sub.add_parser("list", help="按截止时间查看未完成待办")
+    p_list.add_argument("--today", "--scope", dest="scope", choices=("today", "week"))
+    p_list.add_argument("--tag", help="按标签筛选")
+    p_list.add_argument("--priority", choices=("low", "medium", "high"))
+    p_list.add_argument("--base-date", dest="today", help="基准日期 YYYY-MM-DD（测试用）")
+    p_list.set_defaults(func=cmd_list)
+
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
