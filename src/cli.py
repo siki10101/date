@@ -8,11 +8,17 @@ import sys
 from datetime import date, timedelta
 
 try:
+    from src.ai_client import AIUnavailable, extract_draft
     from src.ics import build_ics
     from src.storage import Task, add_task, load_tasks, mark_done, remove_task
+    from src.timeparse import parse_time_expr
+    from src.validator import DraftError
 except ImportError:  # 直接运行 python src/cli.py 时
+    from ai_client import AIUnavailable, extract_draft
     from ics import build_ics
     from storage import Task, add_task, load_tasks, mark_done, remove_task
+    from timeparse import parse_time_expr
+    from validator import DraftError
 
 DEFAULT_DB = "tasks.json"
 
@@ -55,19 +61,53 @@ def filter_and_sort(tasks: list[Task], today: date, *, scope=None, tag=None, pri
 
 
 def cmd_add(args) -> int:
-    tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
+    """两种入口：带 --title 走固定格式；带位置参数 text 走 AI 抽取 + 校验。"""
+    if args.title:
+        tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
+        try:
+            task = add_task(
+                db_path(args),
+                title=args.title,
+                due_date=args.due or None,
+                due_time=args.time or None,
+                priority=args.priority,
+                tags=tags,
+            )
+        except ValueError as exc:
+            print(f"录入失败：{exc}", file=sys.stderr)
+            return 1
+        print(f"已添加 #{task.id} {task.title}")
+        return 0
+
+    today = date.fromisoformat(args.base_date) if args.base_date else date.today()
     try:
-        task = add_task(
-            db_path(args),
-            title=args.title,
-            due_date=args.due or None,
-            due_time=args.time or None,
-            priority=args.priority,
-            tags=tags,
-        )
-    except ValueError as exc:
-        print(f"录入失败：{exc}", file=sys.stderr)
+        draft = extract_draft(args.text)
+    except (AIUnavailable, DraftError) as exc:
+        print(f"AI 录入不可用（{exc}）；请改用固定格式：add --title \"...\"", file=sys.stderr)
         return 1
+
+    due_date, due_time = parse_time_expr(draft["time_expr"], today)
+    print(f"草稿：{draft['title']} | {due_date or '未设截止'} {due_time or ''} | "
+          f"{draft['priority']} | 标签:{','.join(draft['tags']) or '-'}")
+    if draft["time_expr"] and due_date is None and due_time is None:
+        print(f"提示：时间「{draft['time_expr']}」无法解析，已置空，可用 --due 补录")
+    if not args.yes:
+        try:
+            answer = input("确认写入？[y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("已取消")
+            return 0
+
+    task = add_task(
+        db_path(args),
+        title=draft["title"],
+        due_date=due_date,
+        due_time=due_time,
+        priority=draft["priority"],
+        tags=draft["tags"],
+    )
     print(f"已添加 #{task.id} {task.title}")
     return 0
 
@@ -135,12 +175,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", help="任务数据文件路径，默认 tasks.json")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_add = sub.add_parser("add", help="固定格式录入（无模型可用）")
-    p_add.add_argument("--title", required=True, help="待办标题，1~80 字")
+    p_add = sub.add_parser("add", help="录入待办：口语走 AI，或用 --title 固定格式")
+    p_add.add_argument("text", nargs="?", help="口语待办，如「周五前交实验报告」")
+    p_add.add_argument("--title", help="固定格式标题，1~80 字（无模型可用）")
     p_add.add_argument("--due", help="截止日期 YYYY-MM-DD")
     p_add.add_argument("--time", help="截止时间 HH:MM")
     p_add.add_argument("--priority", default="medium", choices=("low", "medium", "high"))
     p_add.add_argument("--tags", help="标签，逗号分隔，最多 5 个")
+    p_add.add_argument("--yes", action="store_true", help="跳过草稿人工确认")
+    p_add.add_argument("--base-date", dest="base_date", help="基准日期 YYYY-MM-DD（测试用）")
     p_add.set_defaults(func=cmd_add)
 
     p_list = sub.add_parser("list", help="按截止时间查看未完成待办")
