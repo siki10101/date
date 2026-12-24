@@ -145,12 +145,17 @@ def cmd_rm(args) -> int:
     return 1
 
 
-def cmd_conflicts(args) -> int:
-    tasks = [t for t in load_tasks(db_path(args)) if not t.done and t.due_date and t.due_time]
+def find_conflicts(tasks: list[Task]) -> list[tuple[str, list[Task]]]:
+    """找出同一天且都带钟点的未完成待办，按天分组；命令行与网页共用。"""
+    active = [t for t in tasks if not t.done and t.due_date and t.due_time]
     groups = {}
-    for t in sorted(tasks, key=sort_key):
+    for t in sorted(active, key=sort_key):
         groups.setdefault(t.due_date, []).append(t)
-    found = [(day, items) for day, items in groups.items() if len(items) > 1]
+    return [(day, items) for day, items in groups.items() if len(items) > 1]
+
+
+def cmd_conflicts(args) -> int:
+    found = find_conflicts(load_tasks(db_path(args)))
     if not found:
         print("无时间冲突")
         return 0

@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一句话记待办 · 演示面板</title>
+<style>
+  :root {
+    --ink: #1e2440;
+    --muted: #6f7698;
+    --line: rgba(143, 157, 214, .22);
+    --brand: #5b6ef5;
+    --brand-2: #8b5cf6;
+    --brand-soft: #eef1ff;
+    --ok: #059669;
+    --ok-soft: #e7f9f0;
+    --warn: #c2740c;
+    --warn-soft: #fff5e2;
+    --err: #d64550;
+    --err-soft: #fff0f1;
+    --shadow: 0 12px 34px rgba(74, 92, 172, .09), 0 2px 8px rgba(74, 92, 172, .04);
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0; color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #e8f1ff 0%, #f1ecff 42%, #fdeee5 78%, #eaf7f3 100%);
+    background-attachment: fixed;
+    position: relative;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(circle at 10% 14%, rgba(116, 166, 255, .38), transparent 36%),
+      radial-gradient(circle at 88% 8%, rgba(186, 148, 255, .34), transparent 38%),
+      radial-gradient(circle at 82% 86%, rgba(255, 183, 146, .30), transparent 42%),
+      radial-gradient(circle at 18% 82%, rgba(131, 224, 205, .26), transparent 40%);
+  }
+  body::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .5;
+    background-image:
+      linear-gradient(rgba(91, 110, 245, .045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(91, 110, 245, .045) 1px, transparent 1px);
+    background-size: 30px 30px;
+    -webkit-mask-image: linear-gradient(to bottom, #000, transparent 85%);
+    mask-image: linear-gradient(to bottom, #000, transparent 85%);
+  }
+  header, main, footer { position: relative; z-index: 1; }
+  header {
+    padding: 20px 30px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    background: rgba(255, 255, 255, .62);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(255, 255, 255, .85);
+    box-shadow: 0 8px 30px rgba(74, 92, 172, .07);
+  }
+  header h1 {
+    margin: 0; font-size: 21px; font-weight: 800; letter-spacing: .3px;
+    background: linear-gradient(95deg, #3b5bdb 0%, #6d5ef6 55%, #a855f7 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  header p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+  .badge {
+    padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    white-space: nowrap; border: 1px solid transparent; box-shadow: 0 2px 10px rgba(74, 92, 172, .07);
+  }
+  .badge.on { background: linear-gradient(135deg, #e6f9f0, #d6f5ea); color: #047857; border-color: #a7f3d0; }
+  .badge.off { background: linear-gradient(135deg, #fff6e4, #ffedd0); color: #b45309; border-color: #fcd9a0; }
+  main {
+    max-width: 1280px; margin: 24px auto; padding: 0 24px 40px;
+    display: grid; grid-template-columns: 420px 1fr; gap: 20px; align-items: start;
+  }
+  .col { display: flex; flex-direction: column; gap: 20px; }
+  .card {
+    position: relative; overflow: hidden; padding: 22px; border-radius: 16px;
+    background: linear-gradient(160deg, rgba(255, 255, 255, .92), rgba(255, 255, 255, .74));
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, .92);
+    box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .95);
+  }
+  .card::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, #60a5fa, #818cf8 45%, #c084fc 75%, #f9a8d4);
+    opacity: .85;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 16px; font-weight: 750; display: flex; align-items: center; gap: 9px; }
+  .card .hint { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+  .tag-num {
+    display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center;
+    border-radius: 8px; background: linear-gradient(135deg, #5b6ef5, #a855f7);
+    color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 4px 12px rgba(91, 110, 245, .28);
+  }
+  label { display: block; font-size: 12px; font-weight: 650; color: #46507a; margin: 10px 0 5px; }
+  input, textarea, select {
+    width: 100%; padding: 9px 12px; border: 1px solid rgba(143, 157, 214, .32); border-radius: 10px;
+    font: inherit; color: var(--ink); background: rgba(255, 255, 255, .9); outline: none;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+  }
+  input::placeholder, textarea::placeholder { color: #a3a9c4; }
+  input:focus, textarea:focus, select:focus {
+    border-color: #8b9bff; background: #fff; box-shadow: 0 0 0 4px rgba(107, 124, 245, .15);
+  }
+  textarea { resize: vertical; min-height: 78px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .chip {
+    border: 1px solid rgba(143, 157, 214, .28); background: rgba(255, 255, 255, .75); color: #56608a;
+    border-radius: 999px; padding: 4px 11px; font-size: 11.5px; cursor: pointer; transition: .15s;
+  }
+  .chip:hover {
+    border-color: rgba(91, 110, 245, .55); color: #4c5ce0;
+    background: linear-gradient(135deg, #eef1ff, #f5eeff); transform: translateY(-1px);
+  }
+  button {
+    font: inherit; font-weight: 650; cursor: pointer; border-radius: 10px;
+    border: 1px solid transparent; padding: 9px 15px; transition: .18s;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #5b6ef5 0%, #7c5cf6 60%, #9b5cf6 100%);
+    color: #fff; box-shadow: 0 6px 16px rgba(91, 110, 245, .28);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 9px 22px rgba(91, 110, 245, .36); filter: brightness(1.04); }
+  .btn-ghost {
+    background: rgba(255, 255, 255, .85); color: #4c5680;
+    border-color: rgba(143, 157, 214, .32); box-shadow: 0 2px 6px rgba(74, 92, 172, .04);
+  }
+  .btn-ghost:hover { background: #fff; border-color: rgba(91, 110, 245, .5); color: #4c5ce0; transform: translateY(-1px); }
+  .btn-sm { padding: 4px 10px; font-size: 12px; font-weight: 550; border-radius: 8px; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .msg { margin-top: 12px; padding: 10px 13px; border-radius: 10px; font-size: 12.5px; display: none; }
+  .msg.show { display: block; }
+  .msg.ok { background: linear-gradient(135deg, #e9f9f1, #e0f7ee); color: #065f46; border: 1px solid #a7e9cd; }
+  .msg.warn { background: linear-gradient(135deg, #fff6e5, #ffefd4); color: #92400e; border: 1px solid #f8d89b; }
+  .msg.err { background: linear-gradient(135deg, #fff0f1, #ffe4e6); color: #9f1239; border: 1px solid #fbc5cc; }
+  .draft {
+    margin-top: 12px; padding: 14px 15px; border: 1px solid rgba(129, 140, 248, .4);
+    border-left: 4px solid #7c6cf6;
+    background: linear-gradient(135deg, rgba(238, 241, 255, .95), rgba(245, 238, 255, .9));
+    border-radius: 10px; display: none;
+  }
+  .draft.show { display: block; }
+  .draft-title { font-weight: 750; color: #4338ca; margin-bottom: 7px; }
+  .draft dl { margin: 0; display: grid; grid-template-columns: 76px 1fr; gap: 3px 8px; font-size: 12.5px; }
+  .draft dt { color: #626b95; }
+  .draft dd { margin: 0; }
+  .toolbar { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
+  .toolbar .field { min-width: 110px; }
+  .toolbar .spacer { flex: 1; }
+  .toolbar label { margin-top: 0; }
+  .stats {
+    display: flex; gap: 16px; color: var(--muted); font-size: 12px; margin-bottom: 10px;
+    padding: 8px 12px; border-radius: 10px; background: rgba(238, 241, 255, .6);
+  }
+  .stats b { color: #3b4a9e; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0 4px; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 9px; vertical-align: middle; }
+  th { color: var(--muted); font-size: 11.5px; font-weight: 650; background: rgba(238, 241, 255, .45); }
+  th:first-child { border-radius: 8px 0 0 8px; }
+  th:last-child { border-radius: 0 8px 8px 0; }
+  tbody tr { background: rgba(255, 255, 255, .72); transition: background .15s, transform .15s; }
+  tbody tr:hover { background: rgba(255, 255, 255, .98); }
+  tbody td:first-child { border-radius: 8px 0 0 8px; }
+  tbody td:last-child { border-radius: 0 8px 8px 0; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+  .p-high { background: #ffe4e8; color: #be123c; }
+  .p-medium { background: #fff1d6; color: #b45309; }
+  .p-low { background: #dff1ff; color: #0369a1; }
+  .l-overdue { background: #ffe4e8; color: #be123c; }
+  .l-today { background: #dfe8ff; color: #3b5bdb; }
+  .l-soon { background: #dcf7ea; color: #047857; }
+  .l-none { background: #eef0f8; color: #6f7698; }
+  .empty { text-align: center; padding: 30px 10px; color: var(--muted); }
+  .conflicts { margin-top: 16px; display: none; }
+  .conflicts.show { display: block; }
+  .conflicts .box {
+    background: linear-gradient(135deg, #fff6e5, #ffefd4); border: 1px solid #f8d89b;
+    border-radius: 10px; padding: 12px 15px; font-size: 12.5px; color: #78350f;
+  }
+  .conflicts .box.ok {
+    background: linear-gradient(135deg, #e9f9f1, #dcf7ea); border-color: #a7e9cd; color: #065f46;
+  }
+  footer {
+    max-width: 1280px; margin: 0 auto; padding: 12px 24px 30px;
+    color: var(--muted); font-size: 12px; line-height: 1.9;
+  }
+  code {
+    background: rgba(238, 241, 255, .95); color: #4c4ac9;
+    padding: 2px 6px; border-radius: 5px; font-size: 12px; border: 1px solid rgba(143, 157, 214, .22);
+  }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>一句话记待办 · 演示面板</h1>
+    <p>和命令行共用同一套本地逻辑 · 数据保存在 tasks.json · 只监听本机 127.0.0.1</p>
+  </div>
+  <span id="ai-badge" class="badge off">检查中…</span>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <h2><span class="tag-num">1</span>口语录入（AI 抽取草稿）</h2>
+      <p class="hint">AI 只负责把口语拆成结构化草稿，日期由本地换算，确认后才写入。</p>
+      <textarea id="ai-text" placeholder="例如：周五前交实验报告，挺急的"></textarea>
+      <div class="chips">
+        <button type="button" class="chip" data-ex="周五前交实验报告，挺急的">周五前交实验报告，挺急的</button>
+        <button type="button" class="chip" data-ex="下周三 19:00 和小李吃饭">下周三 19:00 和小李吃饭</button>
+        <button type="button" class="chip" data-ex="明天 9:30 交分组作业">明天 9:30 交分组作业</button>
+        <button type="button" class="chip" data-ex="顺手买洗衣液">顺手买洗衣液</button>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn-primary" id="btn-parse">解析草稿</button>
+        <button type="button" class="btn-ghost" id="btn-focus-manual">改用固定格式</button>
+      </div>
+      <div id="ai-msg" class="msg"></div>
+      <div id="draft" class="draft">
+        <div class="draft-title">校验通过 · 草稿预览（尚未写入）</div>
+        <dl>
+          <dt>标题</dt><dd id="d-title"></dd>
+          <dt>截止</dt><dd id="d-due"></dd>
+          <dt>优先级</dt><dd id="d-priority"></dd>
+          <dt>标签</dt><dd id="d-tags"></dd>
+          <dt>时间原文</dt><dd id="d-expr"></dd>
+        </dl>
+        <div id="d-notice" style="margin-top:8px;color:#b45309;font-size:12px;"></div>
+        <div class="actions">
+          <button type="button" class="btn-primary" id="btn-confirm">确认写入</button>
+          <button type="button" class="btn-ghost" id="btn-cancel">取消</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="manual-card">
+      <h2><span class="tag-num">2</span>固定格式录入（无模型也能用）</h2>
+      <p class="hint">不调用大模型、不需要密钥，和命令行写入完全相同的数据结构。</p>
+      <label for="m-title">标题 *</label>
+      <input id="m-title" placeholder="1~80 字">
+      <div class="row">
+        <div><label for="m-date">截止日期</label><input id="m-date" type="date"></div>
+        <div><label for="m-time">截止时间</label><input id="m-time" type="time"></div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="m-priority">优先级</label>
+          <select id="m-priority">
+            <option value="medium">medium 中</option>
+            <option value="high">high 高</option>
+            <option value="low">low 低</option>
+          </select>
+        </div>
+        <div><label for="m-tags">标签（逗号分隔）</label><input id="m-tags" placeholder="课程,紧急"></div>
+      </div>
+      <div class="actions"><button type="button" class="btn-primary" id="btn-manual">添加待办</button></div>
+      <div id="m-msg" class="msg"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card">
+      <h2><span class="tag-num">3</span>待办清单 · 冲突检测 · 日历导出</h2>
+      <p class="hint">按截止时间升序，已逾期 / 今天 / 即将由本地计算，不依赖模型。</p>
+      <div class="toolbar">
+        <div class="field"><label for="f-scope">范围</label>
+          <select id="f-scope"><option value="">全部</option><option value="today">今天</option><option value="week">7 天内</option></select>
+        </div>
+        <div class="field"><label for="f-priority">优先级</label>
+          <select id="f-priority"><option value="">全部</option><option value="high">high</option><option value="medium">medium</option><option value="low">low</option></select>
+        </div>
+        <div class="field"><label for="f-tag">标签</label><input id="f-tag" placeholder="输入标签"></div>
+        <div class="spacer"></div>
+        <button type="button" class="btn-ghost" id="btn-conflicts">检查冲突</button>
+        <button type="button" class="btn-ghost" id="btn-export">导出 .ics</button>
+        <button type="button" class="btn-ghost" id="btn-refresh">刷新</button>
+      </div>
+      <div class="stats" id="stats"></div>
+      <table>
+        <thead><tr><th style="width:48px">#</th><th>待办</th><th style="width:150px">截止</th><th style="width:78px">优先级</th><th style="width:110px">标签</th><th style="width:86px">状态</th><th style="width:110px">操作</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div id="list-msg" class="msg"></div>
+      <div id="conflicts" class="conflicts"><div class="box" id="conflicts-box"></div></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  演示要点：<code>AI 只抽取、不算日期、不决定排序</code>；<code>time_expr</code> 必须是输入原文的子串，校验不过就拒收；
+  清掉 <code>.env</code> 里的密钥后，固定格式录入、列表、冲突检测、日历导出照常可用。
+  命令行版本：<code>python src/cli.py --help</code>　｜　测试：<code>python -m unittest discover -s tests -v</code>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let pendingDraft = null;
+
+function show(el, text, kind) {
+  el.textContent = text;
+  el.className = 'msg show ' + kind;
+}
+function hide(el) { el.className = 'msg'; }
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, options);
+  return await resp.json();
+}
+function post(path, body) {
+  return api(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+}
+
+async function refresh() {
+  const q = new URLSearchParams();
+  if ($('f-scope').value) q.set('scope', $('f-scope').value);
+  if ($('f-priority').value) q.set('priority', $('f-priority').value);
+  if ($('f-tag').value.trim()) q.set('tag', $('f-tag').value.trim());
+  const data = await api('/api/state?' + q.toString());
+
+  const badge = $('ai-badge');
+  badge.className = 'badge ' + (data.ai_available ? 'on' : 'off');
+  badge.textContent = data.ai_available ? 'AI 已配置 · 口语录入可用' : '无密钥 · 降级模式（固定格式可用）';
+
+  $('stats').innerHTML = `今日 <b>${data.today}</b>　｜　全部 <b>${data.total}</b> 条　｜　未完成 <b>${data.active}</b>　｜　已完成 <b>${data.done}</b>`;
+
+  const body = $('tbody');
+  if (!data.tasks.length) {
+    body.innerHTML = '<tr><td colspan="7" class="empty">暂无待办，在上面录入一条试试</td></tr>';
+    return;
+  }
+  const labelClass = {'已逾期':'l-overdue','今天':'l-today','即将':'l-soon','未设截止':'l-none'};
+  body.innerHTML = data.tasks.map(t => {
+    const due = [t.due_date || '----------', t.due_time || '--:--'].join(' ');
+    const label = t.label ? `<span class="pill ${labelClass[t.label] || 'l-none'}">${t.label}</span>` : '—';
+    const tags = t.tags.length ? t.tags.join('、') : '—';
+    return `<tr>
+      <td>#${t.id}</td>
+      <td>${escapeHtml(t.title)}</td>
+      <td>${due}</td>
+      <td><span class="pill p-${t.priority}">${t.priority}</span></td>
+      <td>${escapeHtml(tags)}</td>
+      <td>${label}</td>
+      <td><button class="btn-ghost btn-sm" onclick="act('done',${t.id})">完成</button>
+          <button class="btn-ghost btn-sm" onclick="act('rm',${t.id})">删除</button></td>
+    </tr>`;
+  }).join('');
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function act(op, id) {
+  const res = await post('/api/' + op, {id});
+  show($('list-msg'), res.message || res.error || '', res.ok ? 'ok' : 'err');
+  await refresh();
+}
+
+async function parseDraft() {
+  const text = $('ai-text').value.trim();
+  hide($('ai-msg'));
+  $('draft').classList.remove('show');
+  pendingDraft = null;
+  const res = await post('/api/add', {mode: 'ai', text, confirmed: false});
+  if (res.fallback || !res.ok) {
+    show($('ai-msg'), res.message || res.error, 'warn');
+    return;
+  }
+  pendingDraft = text;
+  const d = res.draft;
+  $('d-title').textContent = d.title;
+  $('d-due').textContent = [d.due_date || '未设截止', d.due_time || ''].join(' ').trim();
+  $('d-priority').textContent = d.priority;
+  $('d-tags').textContent = d.tags.length ? d.tags.join('、') : '—';
+  $('d-expr').textContent = d.time_expr || '（无）';
+  $('d-notice').textContent = d.notice || '';
+  $('draft').classList.add('show');
+  show($('ai-msg'), '模型输出已通过字段白名单与原文子串校验，等待你确认。', 'ok');
+}
+
+async function confirmDraft() {
+  if (!pendingDraft) return;
+  const res = await post('/api/add', {mode: 'ai', text: pendingDraft, confirmed: true});
+  if (!res.ok) { show($('ai-msg'), res.message || res.error, 'err'); return; }
+  hide($('ai-msg'));
+  $('draft').classList.remove('show');
+  $('ai-text').value = '';
+  pendingDraft = null;
+  show($('list-msg'), res.message, 'ok');
+  await refresh();
+}
+
+async function addManual() {
+  hide($('m-msg'));
+  const res = await post('/api/add', {
+    mode: 'manual',
+    title: $('m-title').value,
+    due_date: $('m-date').value,
+    due_time: $('m-time').value,
+    priority: $('m-priority').value,
+    tags: $('m-tags').value
+  });
+  if (!res.ok) { show($('m-msg'), res.error || res.message, 'err'); return; }
+  show($('m-msg'), res.message, 'ok');
+  $('m-title').value = ''; $('m-date').value = ''; $('m-time').value = ''; $('m-tags').value = '';
+  await refresh();
+}
+
+async function checkConflicts() {
+  const data = await api('/api/conflicts');
+  const box = $('conflicts-box');
+  if (!data.groups.length) {
+    box.className = 'box ok';
+    box.textContent = '无时间冲突';
+  } else {
+    box.className = 'box';
+    box.innerHTML = data.groups.map(g =>
+      `<div><b>${g.date} 有 ${g.items.length} 项时间冲突：</b><br>` +
+      g.items.map(i => `　#${i.id} ${i.time} ${escapeHtml(i.title)}`).join('<br>') + '</div>'
+    ).join('<hr style="border:none;border-top:1px solid #fde68a;margin:8px 0">');
+  }
+  $('conflicts').classList.add('show');
+}
+
+$('btn-parse').onclick = parseDraft;
+$('btn-confirm').onclick = confirmDraft;
+$('btn-cancel').onclick = () => { $('draft').classList.remove('show'); hide($('ai-msg')); pendingDraft = null; };
+$('btn-manual').onclick = addManual;
+$('btn-conflicts').onclick = checkConflicts;
+$('btn-refresh').onclick = refresh;
+$('btn-export').onclick = () => { window.location.href = '/api/export-ics'; };
+$('btn-focus-manual').onclick = () => { $('manual-card').scrollIntoView({behavior:'smooth'}); $('m-title').focus(); };
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => { $('ai-text').value = c.dataset.ex; $('ai-text').focus(); });
+['f-scope','f-priority','f-tag'].forEach(id => $(id).addEventListener('change', refresh));
+$('f-tag').addEventListener('input', refresh);
+
+refresh();
+</script>
+</body>
+</html>

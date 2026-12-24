@@ -22,11 +22,21 @@ python src/cli.py rm 1                   # 删除
 python src/cli.py conflicts              # 检查同日同时段冲突
 python src/cli.py export-ics todo.ics    # 导出日历文件
 
-# 5. 运行全部测试（18 个，全绿）
+# 5. 运行全部测试（24 个，全绿）
 python -m unittest discover -s tests -v
 ```
 
 数据保存在当前目录的 `tasks.json`（已被 `.gitignore` 忽略，不进仓库）。
+
+## 网页演示面板（答辩推荐）
+
+不需要安装任何东西，一条命令启动，浏览器打开 `http://127.0.0.1:8765`：
+
+```bash
+python src/web.py
+```
+
+页面把 F1~F6 全部做成可视化操作：口语录入（草稿校验 + 人工确认 + 无密钥降级）、固定格式录入、清单筛选、完成/删除、冲突检测、一键导出 `.ics`。**网页只调用 `src/` 里同一套函数，和命令行共用同一个 `tasks.json`，不另写业务逻辑**；只监听 `127.0.0.1`，不对外开放，不引入前端框架。按 `Ctrl+C` 停止。
 
 ## 配置模型（可选，用于口语录入）
 
@@ -64,7 +74,9 @@ python src/cli.py add "下周三 19:00 和小李吃饭" --yes   # 跳过确认
 | `src/ai_client.py` | 唯一调用大模型的地方，密钥只从环境变量读 |
 | `src/timeparse.py` | 本地相对时间解析 |
 | `src/ics.py` | 标准 `.ics` 导出与转义、折行 |
-| `tests/` | 验收测试 + 边界用例 + 假模型测试 |
+| `src/web.py` | 本地演示面板后端（标准库 HTTP 服务，复用上述模块） |
+| `web/index.html` | 演示面板单页（无外部 CDN，离线可用） |
+| `tests/` | 验收测试 + 边界用例 + 假模型测试 + 网页 API 测试 |
 
 ## 安全自查（8 问）
 
