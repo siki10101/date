@@ -8,9 +8,9 @@ import sys
 from datetime import date, timedelta
 
 try:
-    from src.storage import Task, add_task, load_tasks
+    from src.storage import Task, add_task, load_tasks, mark_done, remove_task
 except ImportError:  # 直接运行 python src/cli.py 时
-    from storage import Task, add_task, load_tasks
+    from storage import Task, add_task, load_tasks, mark_done, remove_task
 
 DEFAULT_DB = "tasks.json"
 
@@ -87,6 +87,22 @@ def cmd_list(args) -> int:
     return 0
 
 
+def cmd_done(args) -> int:
+    if mark_done(db_path(args), args.id):
+        print(f"已完成 #{args.id}")
+        return 0
+    print(f"操作失败：#{args.id} 不存在或已完成", file=sys.stderr)
+    return 1
+
+
+def cmd_rm(args) -> int:
+    if remove_task(db_path(args), args.id):
+        print(f"已删除 #{args.id}")
+        return 0
+    print(f"操作失败：#{args.id} 不存在", file=sys.stderr)
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="todo", description="一句话记待办")
     parser.add_argument("--db", help="任务数据文件路径，默认 tasks.json")
@@ -106,6 +122,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--priority", choices=("low", "medium", "high"))
     p_list.add_argument("--base-date", dest="today", help="基准日期 YYYY-MM-DD（测试用）")
     p_list.set_defaults(func=cmd_list)
+
+    p_done = sub.add_parser("done", help="标记待办为已完成")
+    p_done.add_argument("id", type=int, help="任务编号")
+    p_done.set_defaults(func=cmd_done)
+
+    p_rm = sub.add_parser("rm", help="删除待办")
+    p_rm.add_argument("id", type=int, help="任务编号")
+    p_rm.set_defaults(func=cmd_rm)
 
     return parser
 
