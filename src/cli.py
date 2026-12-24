@@ -60,8 +60,8 @@ def cmd_add(args) -> int:
         task = add_task(
             db_path(args),
             title=args.title,
-            due_date=args.due,
-            due_time=args.time,
+            due_date=args.due or None,
+            due_time=args.time or None,
             priority=args.priority,
             tags=tags,
         )
