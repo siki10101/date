@@ -14,7 +14,7 @@ except ImportError:  # 直接运行 python src/cli.py 时
 
 SYSTEM_PROMPT = (
     "你是待办事项抽取助手。只输出一个 JSON 对象，不要任何解释或代码块，字段恰好为："
-    "title（待办标题，1~80字）、priority（low/medium/high 之一）、"
+    "title（待办标题，1~80字）、priority（固定填 medium，实际优先级由本地规则判定，不要自行推断）、"
     "tags（不超过5个短标签的字符串数组）、time_expr（原句中表示时间的原文片段，"
     "必须逐字取自用户输入；若没有时间表达则填空字符串）。"
     "严禁计算日期，严禁把相对时间换算成具体日期，严禁添加额外字段。"

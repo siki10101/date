@@ -133,3 +133,27 @@ def remove_task(path: str, task_id: int) -> bool:
     tasks.remove(task)
     save_tasks(path, tasks)
     return True
+
+
+def update_task(path: str, task_id: int, **changes) -> Optional[Task]:
+    """只更新传入的字段，校验后原子保存；任务不存在返回 None。"""
+    allowed = {"title", "due_date", "due_time", "priority", "tags"}
+    unknown = set(changes) - allowed
+    if unknown:
+        raise ValueError("不支持修改字段：" + ", ".join(sorted(unknown)))
+    tasks = load_tasks(path)
+    task = find_task(tasks, task_id)
+    if task is None:
+        return None
+    merged = task.to_dict()
+    for key, value in changes.items():
+        merged[key] = value
+    validate_fields(merged["title"], merged["due_date"], merged["due_time"],
+                    merged["priority"], merged["tags"])
+    task.title = str(merged["title"]).strip()
+    task.due_date = merged["due_date"] or None
+    task.due_time = merged["due_time"] or None
+    task.priority = merged["priority"]
+    task.tags = [str(t).strip() for t in (merged["tags"] or [])]
+    save_tasks(path, tasks)
+    return task

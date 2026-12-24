@@ -33,6 +33,29 @@ class CliCase(unittest.TestCase):
                 code = exc.code if isinstance(exc.code, int) else 1
         return code, out.getvalue(), err.getvalue()
 
+    # --- F7 编辑已写入的待办 ---
+    def test_f7_edit_partial_fields(self):
+        self.run_cli("add", "--title", "交实验报告", "--due", "2026-12-30",
+                     "--time", "19:00", "--priority", "high", "--tags", "课程")
+        code, out, _ = self.run_cli("edit", "1", "--title", "交实验报告终版", "--due", "2027-01-08")
+        self.assertEqual(code, 0)
+        t = load_tasks(self.db)[0]
+        self.assertEqual(t.title, "交实验报告终版")
+        self.assertEqual(t.due_date, "2027-01-08")
+        self.assertEqual(t.due_time, "19:00")       # 未传则保持
+        self.assertEqual(t.priority, "high")        # 未传则保持
+        self.assertEqual(t.tags, ["课程"])           # 未传则保持
+
+    def test_f7_edit_invalid_and_missing(self):
+        self.run_cli("add", "--title", "买洗衣液")
+        code, _, err = self.run_cli("edit", "1", "--title", "")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.strip())
+        self.assertEqual(load_tasks(self.db)[0].title, "买洗衣液")  # 非法修改不污染数据
+        code, _, err = self.run_cli("edit", "99", "--title", "不存在")
+        self.assertEqual(code, 1)
+        self.assertIn("不存在", err)
+
     # --- F2 固定格式录入 ---
     def test_f2_add_and_fields(self):
         code, out, _ = self.run_cli("add", "--title", "交实验报告", "--due", "2026-12-30",

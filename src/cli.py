@@ -10,13 +10,17 @@ from datetime import date, timedelta
 try:
     from src.ai_client import AIUnavailable, extract_draft
     from src.ics import build_ics
-    from src.storage import Task, add_task, load_tasks, mark_done, remove_task
+    from src.partial import format_suggestion_command, suggest_manual
+    from src.priority import infer_priority, priority_reason
+    from src.storage import Task, add_task, load_tasks, mark_done, remove_task, update_task
     from src.timeparse import parse_time_expr
     from src.validator import DraftError
 except ImportError:  # 直接运行 python src/cli.py 时
     from ai_client import AIUnavailable, extract_draft
     from ics import build_ics
-    from storage import Task, add_task, load_tasks, mark_done, remove_task
+    from partial import format_suggestion_command, suggest_manual
+    from priority import infer_priority, priority_reason
+    from storage import Task, add_task, load_tasks, mark_done, remove_task, update_task
     from timeparse import parse_time_expr
     from validator import DraftError
 
@@ -83,12 +87,18 @@ def cmd_add(args) -> int:
     try:
         draft = extract_draft(args.text)
     except (AIUnavailable, DraftError) as exc:
-        print(f"AI 录入不可用（{exc}）；请改用固定格式：add --title \"...\"", file=sys.stderr)
+        suggestion = suggest_manual(args.text, today)
+        print(f"AI 录入不可用（{exc}）；请改用固定格式，已帮你预填可确定字段：", file=sys.stderr)
+        print(f"  {format_suggestion_command(suggestion)}", file=sys.stderr)
+        if suggestion["uncertain"]:
+            print(f"  还需确认：{'、'.join(suggestion['uncertain'])}", file=sys.stderr)
         return 1
 
     due_date, due_time = parse_time_expr(draft["time_expr"], today)
+    priority = infer_priority(args.text, due_date, due_time, today)
     print(f"草稿：{draft['title']} | {due_date or '未设截止'} {due_time or ''} | "
-          f"{draft['priority']} | 标签:{','.join(draft['tags']) or '-'}")
+          f"{priority} | 标签:{','.join(draft['tags']) or '-'}")
+    print(f"优先级依据：{priority_reason(priority)}")
     if draft["time_expr"] and due_date is None and due_time is None:
         print(f"提示：时间「{draft['time_expr']}」无法解析，已置空，可用 --due 补录")
     if not args.yes:
@@ -105,7 +115,7 @@ def cmd_add(args) -> int:
         title=draft["title"],
         due_date=due_date,
         due_time=due_time,
-        priority=draft["priority"],
+        priority=priority,
         tags=draft["tags"],
     )
     print(f"已添加 #{task.id} {task.title}")
@@ -143,6 +153,31 @@ def cmd_rm(args) -> int:
         return 0
     print(f"操作失败：#{args.id} 不存在", file=sys.stderr)
     return 1
+
+
+def cmd_edit(args) -> int:
+    """只更新显式传入的字段；未传的字段保持原值。"""
+    changes = {}
+    if args.title is not None:
+        changes["title"] = args.title
+    if args.due is not None:
+        changes["due_date"] = args.due or None
+    if args.time is not None:
+        changes["due_time"] = args.time or None
+    if args.priority is not None:
+        changes["priority"] = args.priority
+    if args.tags is not None:
+        changes["tags"] = [t.strip() for t in args.tags.split(",") if t.strip()]
+    try:
+        task = update_task(db_path(args), args.id, **changes)
+    except ValueError as exc:
+        print(f"修改失败：{exc}", file=sys.stderr)
+        return 1
+    if task is None:
+        print(f"操作失败：#{args.id} 不存在", file=sys.stderr)
+        return 1
+    print(f"已更新 #{task.id} {task.title}")
+    return 0
 
 
 def find_conflicts(tasks: list[Task]) -> list[tuple[str, list[Task]]]:
@@ -205,6 +240,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_rm = sub.add_parser("rm", help="删除待办")
     p_rm.add_argument("id", type=int, help="任务编号")
     p_rm.set_defaults(func=cmd_rm)
+
+    p_edit = sub.add_parser("edit", help="编辑已写入的待办（只改传入的字段）")
+    p_edit.add_argument("id", type=int, help="任务编号")
+    p_edit.add_argument("--title", help="新标题，1~80 字")
+    p_edit.add_argument("--due", help="新截止日期 YYYY-MM-DD（传空串表示清除）")
+    p_edit.add_argument("--time", help="新截止时间 HH:MM（传空串表示清除）")
+    p_edit.add_argument("--priority", choices=("low", "medium", "high"))
+    p_edit.add_argument("--tags", help="新标签，逗号分隔，最多 5 个")
+    p_edit.set_defaults(func=cmd_edit)
 
     p_conf = sub.add_parser("conflicts", help="检查同一天同一时段的待办冲突")
     p_conf.set_defaults(func=cmd_conflicts)

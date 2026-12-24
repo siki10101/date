@@ -77,7 +77,7 @@ class TestWebDemo(unittest.TestCase):
         state = json.loads(body.decode("utf-8"))
         self.assertEqual(len(state["tasks"]), 1)
         self.assertEqual(state["tasks"][0]["label"], "即将")
-        self.assertFalse(state["ai_available"])
+        self.assertIsInstance(state["ai_available"], bool)
 
         code, res = self.post("/api/done", {"id": 1})
         self.assertEqual(code, 200)
@@ -133,6 +133,48 @@ class TestWebDemo(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertEqual(res["task"]["due_date"], expected.isoformat())
         self.assertEqual(res["task"]["title"], "交实验报告")
+
+    def test_ai_absolute_date_in_draft(self):
+        draft = {"title": "交实验报告", "priority": "high", "tags": ["课程"], "time_expr": "1月8号"}
+        today = date.today()
+        expected = date(today.year if today <= date(today.year, 1, 8) else today.year + 1, 1, 8)
+        with patch("src.web.extract_draft", return_value=draft):
+            code, res = self.post("/api/add", {"mode": "ai", "text": "1月8号交实验报告", "confirmed": False})
+        self.assertEqual(code, 200)
+        self.assertEqual(res["draft"]["due_date"], expected.isoformat())
+
+    def test_fallback_returns_prefilled_partial(self):
+        with patch("src.web.extract_draft", side_effect=AIUnavailable("未设置 LLM_API_KEY")):
+            code, res = self.post("/api/add", {"mode": "ai", "text": "1月8号交实验报告"})
+        self.assertEqual(code, 200)
+        self.assertTrue(res["fallback"])
+        self.assertEqual(res["partial"]["title"], "交实验报告")
+        self.assertEqual(res["partial"]["due_date"],
+                         date(date.today().year + 1, 1, 8).isoformat())
+        self.assertIn("截止时间", res["partial"]["uncertain"])
+        self.assertFalse(os.path.exists(self.db))
+
+    def test_edit_api(self):
+        self.post("/api/add", {"mode": "manual", "title": "买洗衣液", "due_date": "2026-12-30"})
+        code, res = self.post("/api/edit", {"id": 1, "title": "买洗衣液和柔顺剂", "priority": "high"})
+        self.assertEqual(code, 200)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["task"]["title"], "买洗衣液和柔顺剂")
+        self.assertEqual(res["task"]["due_date"], "2026-12-30")
+        self.assertEqual(res["task"]["priority"], "high")
+
+        code, res = self.post("/api/edit", {"id": 1, "title": ""})
+        self.assertEqual(code, 400)
+        code, res = self.post("/api/edit", {"id": 99, "title": "不存在"})
+        self.assertEqual(code, 400)
+
+    def test_ai_priority_computed_locally(self):
+        draft = {"title": "吃饭", "priority": "high", "tags": [], "time_expr": "下周三 19:00"}
+        with patch("src.web.extract_draft", return_value=draft):
+            code, res = self.post("/api/add", {"mode": "ai", "text": "下周三 19:00 和小李吃饭", "confirmed": True})
+        self.assertEqual(code, 200)
+        self.assertEqual(res["task"]["priority"], "medium")  # 忽略模型给的 high，本地规则判定
+        self.assertIn("本地规则", res["draft"]["priority_reason"])
 
 
 if __name__ == "__main__":

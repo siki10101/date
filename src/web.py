@@ -18,14 +18,18 @@ try:
     from src.ai_client import AIUnavailable, extract_draft, load_dotenv
     from src.cli import classify, filter_and_sort, find_conflicts
     from src.ics import build_ics
-    from src.storage import add_task, load_tasks, mark_done, remove_task
+    from src.partial import suggest_manual
+    from src.priority import infer_priority, priority_reason
+    from src.storage import add_task, load_tasks, mark_done, remove_task, update_task
     from src.timeparse import parse_time_expr
     from src.validator import DraftError
 except ImportError:  # 直接运行 python src/web.py 时
     from ai_client import AIUnavailable, extract_draft, load_dotenv
     from cli import classify, filter_and_sort, find_conflicts
     from ics import build_ics
-    from storage import add_task, load_tasks, mark_done, remove_task
+    from partial import suggest_manual
+    from priority import infer_priority, priority_reason
+    from storage import add_task, load_tasks, mark_done, remove_task, update_task
     from timeparse import parse_time_expr
     from validator import DraftError
 
@@ -151,6 +155,9 @@ class TodoHandler(BaseHTTPRequestHandler):
                 self._json(200 if ok else 400, {"ok": ok,
                            "message": "已删除" if ok else "该任务不存在"})
                 return
+            if path == "/api/edit":
+                self._handle_edit(data)
+                return
             self._json(404, {"error": "接口不存在"})
         except (ValueError, KeyError, json.JSONDecodeError) as exc:
             self._json(400, {"ok": False, "error": str(exc)})
@@ -184,13 +191,17 @@ class TodoHandler(BaseHTTPRequestHandler):
         except (AIUnavailable, DraftError) as exc:
             self._json(200, {
                 "ok": False, "fallback": True,
-                "message": f"AI 录入不可用（{exc}）；请改用固定格式录入，数据未改变",
+                "message": f"AI 录入不可用（{exc}）；已自动切换到固定格式并预填可确定字段，数据未改变",
+                "partial": suggest_manual(text, today),
             })
             return
 
         due_date, due_time = parse_time_expr(draft["time_expr"], today)
+        priority = infer_priority(text, due_date, due_time, today)
         preview = {
             **draft,
+            "priority": priority,
+            "priority_reason": priority_reason(priority),
             "due_date": due_date,
             "due_time": due_time,
             "notice": ("时间「%s」无法解析，已置空，可用固定格式补录" % draft["time_expr"]
@@ -205,11 +216,29 @@ class TodoHandler(BaseHTTPRequestHandler):
             title=draft["title"],
             due_date=due_date,
             due_time=due_time,
-            priority=draft["priority"],
+            priority=priority,
             tags=draft["tags"],
         )
         self._json(200, {"ok": True, "draft": preview, "task": task.to_dict(),
                          "message": f"已添加 #{task.id}"})
+
+    def _handle_edit(self, data: dict):
+        """编辑已写入的待办，只更新传入字段。"""
+        changes = {}
+        for key in ("title", "due_date", "due_time", "priority", "tags"):
+            if key not in data:
+                continue
+            value = data[key]
+            if key in ("due_date", "due_time"):
+                value = value or None
+            elif key == "tags" and isinstance(value, str):
+                value = [t.strip() for t in value.split(",") if t.strip()]
+            changes[key] = value
+        task = update_task(self.server.db_path, int(data["id"]), **changes)
+        if task is None:
+            self._json(400, {"ok": False, "error": "该任务不存在"})
+            return
+        self._json(200, {"ok": True, "task": task.to_dict(), "message": f"已更新 #{task.id}"})
 
 
 def main(argv=None) -> int:

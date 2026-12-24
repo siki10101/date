@@ -100,6 +100,11 @@
   input:focus, textarea:focus, select:focus {
     border-color: #8b9bff; background: #fff; box-shadow: 0 0 0 4px rgba(107, 124, 245, .15);
   }
+  input.needs-fill, select.needs-fill {
+    border-color: #eab667;
+    background: linear-gradient(135deg, #fffaf0, #fff4e4);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, .14);
+  }
   textarea { resize: vertical; min-height: 78px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
@@ -205,7 +210,7 @@
   <div class="col">
     <section class="card">
       <h2><span class="tag-num">1</span>口语录入（AI 抽取草稿）</h2>
-      <p class="hint">AI 只负责把口语拆成结构化草稿，日期由本地换算，确认后才写入。</p>
+      <p class="hint">支持「明天」「下周三」「1月8号」「2027-01-08」；AI 只抽草稿、日期由本地换算，无法理解时自动转到固定格式并预填。</p>
       <textarea id="ai-text" placeholder="例如：周五前交实验报告，挺急的"></textarea>
       <div class="chips">
         <button type="button" class="chip" data-ex="周五前交实验报告，挺急的">周五前交实验报告，挺急的</button>
@@ -224,6 +229,7 @@
           <dt>标题</dt><dd id="d-title"></dd>
           <dt>截止</dt><dd id="d-due"></dd>
           <dt>优先级</dt><dd id="d-priority"></dd>
+          <dt>判定依据</dt><dd id="d-priority-reason"></dd>
           <dt>标签</dt><dd id="d-tags"></dd>
           <dt>时间原文</dt><dd id="d-expr"></dd>
         </dl>
@@ -236,8 +242,8 @@
     </section>
 
     <section class="card" id="manual-card">
-      <h2><span class="tag-num">2</span>固定格式录入（无模型也能用）</h2>
-      <p class="hint">不调用大模型、不需要密钥，和命令行写入完全相同的数据结构。</p>
+      <h2><span class="tag-num">2</span><span id="manual-heading">固定格式录入（无模型也能用）</span></h2>
+      <p class="hint" id="manual-hint">不调用大模型、不需要密钥，和命令行写入完全相同的数据结构；也可点清单里的「编辑」修改已写入的待办。</p>
       <label for="m-title">标题 *</label>
       <input id="m-title" placeholder="1~80 字">
       <div class="row">
@@ -255,7 +261,10 @@
         </div>
         <div><label for="m-tags">标签（逗号分隔）</label><input id="m-tags" placeholder="课程,紧急"></div>
       </div>
-      <div class="actions"><button type="button" class="btn-primary" id="btn-manual">添加待办</button></div>
+      <div class="actions">
+        <button type="button" class="btn-primary" id="btn-manual">添加待办</button>
+        <button type="button" class="btn-ghost" id="btn-cancel-edit" style="display:none">取消编辑</button>
+      </div>
       <div id="m-msg" class="msg"></div>
     </section>
   </div>
@@ -279,7 +288,7 @@
       </div>
       <div class="stats" id="stats"></div>
       <table>
-        <thead><tr><th style="width:48px">#</th><th>待办</th><th style="width:150px">截止</th><th style="width:78px">优先级</th><th style="width:110px">标签</th><th style="width:86px">状态</th><th style="width:110px">操作</th></tr></thead>
+        <thead><tr><th style="width:48px">#</th><th>待办</th><th style="width:150px">截止</th><th style="width:78px">优先级</th><th style="width:110px">标签</th><th style="width:86px">状态</th><th style="width:168px">操作</th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
       <div id="list-msg" class="msg"></div>
@@ -289,14 +298,17 @@
 </main>
 
 <footer>
-  演示要点：<code>AI 只抽取、不算日期、不决定排序</code>；<code>time_expr</code> 必须是输入原文的子串，校验不过就拒收；
-  清掉 <code>.env</code> 里的密钥后，固定格式录入、列表、冲突检测、日历导出照常可用。
+  演示要点：<code>AI 只抽取、不算日期、不决定排序、不猜优先级</code>；<code>time_expr</code> 必须是输入原文的子串，校验不过就拒收；
+  优先级本地判定：紧急/今明带钟点 → <code>high</code>，不急/无截止日期 → <code>low</code>，有明确日期但不临近 → <code>medium</code>；
+  已写入的待办可点「编辑」修改。清掉 <code>.env</code> 里的密钥后，其余功能照常可用。
   命令行版本：<code>python src/cli.py --help</code>　｜　测试：<code>python -m unittest discover -s tests -v</code>
 </footer>
 
 <script>
 const $ = id => document.getElementById(id);
 let pendingDraft = null;
+let currentTasks = {};
+let editingId = null;
 
 function show(el, text, kind) {
   el.textContent = text;
@@ -330,12 +342,14 @@ async function refresh() {
   $('stats').innerHTML = `今日 <b>${data.today}</b>　｜　全部 <b>${data.total}</b> 条　｜　未完成 <b>${data.active}</b>　｜　已完成 <b>${data.done}</b>`;
 
   const body = $('tbody');
+  currentTasks = {};
   if (!data.tasks.length) {
     body.innerHTML = '<tr><td colspan="7" class="empty">暂无待办，在上面录入一条试试</td></tr>';
     return;
   }
   const labelClass = {'已逾期':'l-overdue','今天':'l-today','即将':'l-soon','未设截止':'l-none'};
   body.innerHTML = data.tasks.map(t => {
+    currentTasks[t.id] = t;
     const due = [t.due_date || '----------', t.due_time || '--:--'].join(' ');
     const label = t.label ? `<span class="pill ${labelClass[t.label] || 'l-none'}">${t.label}</span>` : '—';
     const tags = t.tags.length ? t.tags.join('、') : '—';
@@ -346,7 +360,8 @@ async function refresh() {
       <td><span class="pill p-${t.priority}">${t.priority}</span></td>
       <td>${escapeHtml(tags)}</td>
       <td>${label}</td>
-      <td><button class="btn-ghost btn-sm" onclick="act('done',${t.id})">完成</button>
+      <td><button class="btn-ghost btn-sm" onclick="startEdit(${t.id})">编辑</button>
+          <button class="btn-ghost btn-sm" onclick="act('done',${t.id})">完成</button>
           <button class="btn-ghost btn-sm" onclick="act('rm',${t.id})">删除</button></td>
     </tr>`;
   }).join('');
@@ -369,6 +384,7 @@ async function parseDraft() {
   const res = await post('/api/add', {mode: 'ai', text, confirmed: false});
   if (res.fallback || !res.ok) {
     show($('ai-msg'), res.message || res.error, 'warn');
+    if (res.partial) applyPartial(res.partial);
     return;
   }
   pendingDraft = text;
@@ -376,6 +392,7 @@ async function parseDraft() {
   $('d-title').textContent = d.title;
   $('d-due').textContent = [d.due_date || '未设截止', d.due_time || ''].join(' ').trim();
   $('d-priority').textContent = d.priority;
+  $('d-priority-reason').textContent = d.priority_reason || '';
   $('d-tags').textContent = d.tags.length ? d.tags.join('、') : '—';
   $('d-expr').textContent = d.time_expr || '（无）';
   $('d-notice').textContent = d.notice || '';
@@ -395,19 +412,73 @@ async function confirmDraft() {
   await refresh();
 }
 
+function cancelEdit() {
+  editingId = null;
+  $('manual-heading').textContent = '固定格式录入（无模型也能用）';
+  $('manual-hint').textContent = '不调用大模型、不需要密钥，和命令行写入完全相同的数据结构；也可点清单里的「编辑」修改已写入的待办。';
+  $('btn-manual').textContent = '添加待办';
+  $('btn-cancel-edit').style.display = 'none';
+}
+function startEdit(id) {
+  const t = currentTasks[id];
+  if (!t) return;
+  hide($('m-msg'));
+  editingId = id;
+  $('m-title').value = t.title;
+  $('m-date').value = t.due_date || '';
+  $('m-time').value = t.due_time || '';
+  $('m-priority').value = t.priority;
+  $('m-tags').value = (t.tags || []).join(',');
+  ['m-title', 'm-date', 'm-time', 'm-priority', 'm-tags'].forEach(x => $(x).classList.remove('needs-fill'));
+  $('manual-heading').textContent = `编辑已写入的待办 #${id}`;
+  $('manual-hint').textContent = '只改你需要修改的字段，点「保存修改」写回 tasks.json；未改的字段保持原值。';
+  $('btn-manual').textContent = '保存修改';
+  $('btn-cancel-edit').style.display = '';
+  show($('m-msg'), `正在编辑 #${id}，改好后点「保存修改」。`, 'ok');
+  $('manual-card').scrollIntoView({behavior: 'smooth', block: 'center'});
+  setTimeout(() => $('m-title').focus({preventScroll: true}), 250);
+}
+
+function applyPartial(p) {
+  cancelEdit();
+  $('m-title').value = p.title || '';
+  $('m-date').value = p.due_date || '';
+  $('m-time').value = p.due_time || '';
+  $('m-priority').value = p.priority || 'medium';
+  $('m-tags').value = (p.tags || []).join(',');
+  ['m-title', 'm-date', 'm-time', 'm-priority', 'm-tags'].forEach(id => $(id).classList.remove('needs-fill'));
+  const missing = p.uncertain || [];
+  if (missing.includes('标题')) $('m-title').classList.add('needs-fill');
+  if (missing.includes('截止日期')) $('m-date').classList.add('needs-fill');
+  if (missing.includes('截止时间')) $('m-time').classList.add('needs-fill');
+  const note = missing.length
+    ? '未能确定：' + missing.join('、') + '（已高亮，请补全；优先级已按本地规则预填，可改）'
+    : '已把能确定的字段全部填好，确认后点「添加待办」即可';
+  show($('m-msg'), '已自动切换到固定格式并预填。' + note, 'warn');
+  $('manual-card').scrollIntoView({behavior: 'smooth', block: 'center'});
+  setTimeout(() => $('m-title').focus({preventScroll: true}), 250);
+}
+
 async function addManual() {
   hide($('m-msg'));
-  const res = await post('/api/add', {
-    mode: 'manual',
+  const fields = {
     title: $('m-title').value,
     due_date: $('m-date').value,
     due_time: $('m-time').value,
     priority: $('m-priority').value,
     tags: $('m-tags').value
-  });
+  };
+  const res = editingId
+    ? await post('/api/edit', {id: editingId, ...fields})
+    : await post('/api/add', {mode: 'manual', ...fields});
   if (!res.ok) { show($('m-msg'), res.error || res.message, 'err'); return; }
+  const wasEditing = editingId !== null;
+  cancelEdit();
   show($('m-msg'), res.message, 'ok');
-  $('m-title').value = ''; $('m-date').value = ''; $('m-time').value = ''; $('m-tags').value = '';
+  if (!wasEditing) {
+    $('m-title').value = ''; $('m-date').value = ''; $('m-time').value = ''; $('m-tags').value = '';
+  }
+  ['m-title', 'm-date', 'm-time', 'm-priority', 'm-tags'].forEach(id => $(id).classList.remove('needs-fill'));
   await refresh();
 }
 
@@ -431,6 +502,7 @@ $('btn-parse').onclick = parseDraft;
 $('btn-confirm').onclick = confirmDraft;
 $('btn-cancel').onclick = () => { $('draft').classList.remove('show'); hide($('ai-msg')); pendingDraft = null; };
 $('btn-manual').onclick = addManual;
+$('btn-cancel-edit').onclick = () => { cancelEdit(); hide($('m-msg')); };
 $('btn-conflicts').onclick = checkConflicts;
 $('btn-refresh').onclick = refresh;
 $('btn-export').onclick = () => { window.location.href = '/api/export-ics'; };
