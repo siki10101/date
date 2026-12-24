@@ -1,0 +1,11 @@
+# 密钥与本地数据，绝不提交
+.env
+tasks.json
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 导出产物
+*.ics
