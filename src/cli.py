@@ -8,8 +8,10 @@ import sys
 from datetime import date, timedelta
 
 try:
+    from src.ics import build_ics
     from src.storage import Task, add_task, load_tasks, mark_done, remove_task
 except ImportError:  # 直接运行 python src/cli.py 时
+    from ics import build_ics
     from storage import Task, add_task, load_tasks, mark_done, remove_task
 
 DEFAULT_DB = "tasks.json"
@@ -103,6 +105,31 @@ def cmd_rm(args) -> int:
     return 1
 
 
+def cmd_conflicts(args) -> int:
+    tasks = [t for t in load_tasks(db_path(args)) if not t.done and t.due_date and t.due_time]
+    groups = {}
+    for t in sorted(tasks, key=sort_key):
+        groups.setdefault(t.due_date, []).append(t)
+    found = [(day, items) for day, items in groups.items() if len(items) > 1]
+    if not found:
+        print("无时间冲突")
+        return 0
+    for day, items in found:
+        print(f"{day} 有 {len(items)} 项时间冲突：")
+        for t in items:
+            print(f"  #{t.id} {t.due_time} {t.title}")
+    return 0
+
+
+def cmd_export_ics(args) -> int:
+    tasks = [t for t in load_tasks(db_path(args)) if not t.done]
+    output = args.output or "todo.ics"
+    with open(output, "w", encoding="utf-8", newline="") as f:
+        f.write(build_ics(tasks))
+    print(f"已导出 {len(tasks)} 项到 {output}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="todo", description="一句话记待办")
     parser.add_argument("--db", help="任务数据文件路径，默认 tasks.json")
@@ -130,6 +157,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_rm = sub.add_parser("rm", help="删除待办")
     p_rm.add_argument("id", type=int, help="任务编号")
     p_rm.set_defaults(func=cmd_rm)
+
+    p_conf = sub.add_parser("conflicts", help="检查同一天同一时段的待办冲突")
+    p_conf.set_defaults(func=cmd_conflicts)
+
+    p_ics = sub.add_parser("export-ics", help="导出未完成待办为 .ics 日历")
+    p_ics.add_argument("output", nargs="?", help="输出路径，默认 todo.ics")
+    p_ics.set_defaults(func=cmd_export_ics)
 
     return parser
 
